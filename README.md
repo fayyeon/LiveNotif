@@ -1,6 +1,6 @@
 # OneUI Live Notification (Live Media Bar) for Older OneUI versions & other non-OneUI UIs.
 
-Overlay that backports Samsung One UI 7's interactable Live Notification media pill & floating card to older OneUI.
+Interactable Live Notifications overlay backported from Samsung One UI 7 to work on older OneUI versions & other non-OneUI UIs.
 
 ## Required Settings
 1. **Notification access**: `Settings → Notifications → Notification access → OneUI Live Notification`
