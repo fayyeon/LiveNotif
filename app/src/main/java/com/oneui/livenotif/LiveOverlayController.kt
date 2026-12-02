@@ -93,12 +93,17 @@ internal class LiveOverlayController(
     }
 
     fun setBlockedBySystemUi(blocked: Boolean) {
-        if (isBlockedBySystemUi == blocked) return
-        isBlockedBySystemUi = blocked
-        if (blocked) {
-            hideAll()
-        } else {
-            currentState?.let { update(it) }
+        if (isBlockedBySystemUi != blocked) {
+            isBlockedBySystemUi = blocked
+            if (blocked) {
+                hideAll()
+            } else {
+                currentState?.let { update(it) }
+            }
+            return
+        }
+        if (!blocked && !isExpanded && pillView != null) {
+            updatePillPlacement()
         }
     }
 
@@ -260,6 +265,9 @@ internal class LiveOverlayController(
 
         val sbHeight = statusBarHeight()
         val pillHeight = dp(21f)
+        val (pillX, pillY, maxTitleW) = computePillPlacement(sbHeight, pillHeight, acc != null)
+        title.maxWidth = maxTitleW
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             pillHeight,
@@ -271,12 +279,8 @@ internal class LiveOverlayController(
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(62f)
-            y = if (acc != null) {
-                ((sbHeight - pillHeight) / 2).coerceAtLeast(dp(3f))
-            } else {
-                sbHeight + dp(2f)
-            }
+            x = pillX
+            y = pillY
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
@@ -286,6 +290,12 @@ internal class LiveOverlayController(
             targetWm.addView(container, params)
             pillView = container
             pillWm = targetWm
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                container.setOnApplyWindowInsetsListener { v, insets ->
+                    updatePillPlacementFromCutout(v, insets)
+                    insets
+                }
+            }
             if (animate) {
                 container.alpha = 0f
                 container.scaleX = 0.8f
@@ -298,6 +308,78 @@ internal class LiveOverlayController(
                     .setInterpolator(expandInterpolator)
                     .start()
             }
+        }
+    }
+
+    private fun computePillPlacement(
+        sbHeight: Int,
+        pillHeight: Int,
+        aboveStatusBar: Boolean,
+        cutout: android.view.DisplayCutout? = null,
+    ): Triple<Int, Int, Int> {
+        val screenW = context.resources.displayMetrics.widthPixels
+        val clockRect = LiveAccessibilityService.clockBounds
+        var pillX = if (clockRect != null) {
+            clockRect.right + dp(6f)
+        } else {
+            val leftCutoutRight =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cutout != null) {
+                    cutout.boundingRects
+                        .filter { it.left < screenW / 4 && it.top < sbHeight * 2 }
+                        .maxOfOrNull { it.right } ?: 0
+                } else {
+                    0
+                }
+            val baseStart = if (leftCutoutRight > 0) leftCutoutRight + dp(8f) else dp(16f)
+            baseStart + dp(46f)
+        }
+
+        val pillY =
+            if (!aboveStatusBar) {
+                sbHeight + dp(2f)
+            } else if (clockRect != null) {
+                (clockRect.centerY() - pillHeight / 2).coerceAtLeast(dp(2f))
+            } else {
+                ((sbHeight - pillHeight) / 2).coerceAtLeast(dp(3f))
+            }
+
+        val centerCutoutLeft =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && cutout != null) {
+                cutout.boundingRects
+                    .filter { it.left >= screenW / 4 && it.right <= (screenW * 3) / 4 && it.top < sbHeight * 2 }
+                    .minOfOrNull { it.left }
+            } else {
+                null
+            }
+        val availableRight = (centerCutoutLeft ?: (screenW / 2)) - dp(26f)
+        val maxTitleW = (availableRight - pillX).coerceIn(dp(42f), dp(96f))
+        return Triple(pillX, pillY, maxTitleW)
+    }
+
+    private fun updatePillPlacement(cutout: android.view.DisplayCutout? = null) {
+        val view = pillView ?: return
+        val targetWm = pillWm ?: wm
+        val lp = view.layoutParams as? WindowManager.LayoutParams ?: return
+        val sbHeight = statusBarHeight()
+        val pillHeight = dp(21f)
+        val effectiveCutout = cutout ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) view.rootWindowInsets?.displayCutout else null
+        val (pillX, pillY, maxTitleW) = computePillPlacement(
+            sbHeight = sbHeight,
+            pillHeight = pillHeight,
+            aboveStatusBar = LiveAccessibilityService.instance != null,
+            cutout = effectiveCutout,
+        )
+        pillTitle?.maxWidth = maxTitleW
+        if (lp.x != pillX || lp.y != pillY) {
+            lp.x = pillX
+            lp.y = pillY
+            runCatching { targetWm.updateViewLayout(view, lp) }
+        }
+    }
+
+    private fun updatePillPlacementFromCutout(view: View, insets: android.view.WindowInsets) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            updatePillPlacement(insets.displayCutout)
         }
     }
 
