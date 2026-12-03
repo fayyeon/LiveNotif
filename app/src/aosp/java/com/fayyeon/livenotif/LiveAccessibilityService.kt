@@ -1,4 +1,4 @@
-package com.oneui.livenotif
+package com.fayyeon.livenotif
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
@@ -105,7 +105,7 @@ class LiveAccessibilityService : AccessibilityService() {
         for (w in winList) {
             if (w.type != AccessibilityWindowInfo.TYPE_SYSTEM) continue
             val title = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) w.title?.toString() ?: "" else ""
-            if (title.contains("oneui.livenotif", ignoreCase = true)) continue
+            if (title.contains("livenotif", ignoreCase = true)) continue
 
             w.getBoundsInScreen(rect)
             // StatusBar sits at top=0 with small height (<= 2.5x statusBarHeight)

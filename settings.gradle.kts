@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OneUiLiveNotif"
+rootProject.name = "LiveNotif"
 include(":app")

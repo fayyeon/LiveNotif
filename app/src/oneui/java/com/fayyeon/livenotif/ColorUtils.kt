@@ -1,4 +1,4 @@
-package com.oneui.livenotif
+package com.fayyeon.livenotif
 
 import android.graphics.Bitmap
 import android.graphics.Color

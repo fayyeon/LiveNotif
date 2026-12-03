@@ -1,4 +1,4 @@
-package com.oneui.livenotif
+package com.fayyeon.livenotif
 
 import android.content.Context
 import android.graphics.Canvas

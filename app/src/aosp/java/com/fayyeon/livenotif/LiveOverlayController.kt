@@ -1,9 +1,11 @@
-package com.oneui.livenotif
+package com.fayyeon.livenotif
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.PixelFormat
+import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -23,7 +25,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.abs
 
 internal data class LiveMediaState(
     val packageName: String,
@@ -62,14 +63,17 @@ internal class LiveOverlayController(
     private var cardWrapper: FrameLayout? = null
     private var cardWm: WindowManager? = null
     private var cardBgImage: ImageView? = null
+    private var cardScrim: View? = null
+    private var cardAppIcon: ImageView? = null
+    private var cardOutputChipBg: GradientDrawable? = null
+    private var cardOutputIcon: ImageView? = null
     private var cardOutputText: TextView? = null
     private var cardTitle: TextView? = null
     private var cardArtist: TextView? = null
-    private var cardSeekBar: WavySeekBarView? = null
-    private var cardTimePos: TextView? = null
-    private var cardTimeDur: TextView? = null
-    private var btnShuffle: ImageView? = null
+    private var cardPlayFabBg: GradientDrawable? = null
     private var btnPlayPause: ImageView? = null
+    private var cardSeekBar: WavySeekBarView? = null
+    private var btnShuffle: ImageView? = null
     private var btnLike: ImageView? = null
 
     private var isExpanded = false
@@ -78,9 +82,7 @@ internal class LiveOverlayController(
     private var expandedAtMs = 0L
     private var currentState: LiveMediaState? = null
     private var lastArtBitmap: Bitmap? = null
-    private var lastPillColor: Int = 0xEB5E5822.toInt()
-    private var lastAccentColor: Int = 0xFFE6D839.toInt()
-    private var lastBlurredArt: Bitmap? = null
+    private var lastPalette = ColorUtils.extractMaterialYou(null)
 
     private val expandInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
     private val collapseInterpolator = PathInterpolator(0.4f, 0.0f, 0.2f, 1.0f)
@@ -117,10 +119,7 @@ internal class LiveOverlayController(
 
         if (state.albumArt !== lastArtBitmap) {
             lastArtBitmap = state.albumArt
-            val (pillColor, accentColor) = ColorUtils.extractColors(state.albumArt)
-            lastPillColor = pillColor
-            lastAccentColor = accentColor
-            lastBlurredArt = state.albumArt?.let { ColorUtils.blurBitmap(it) }
+            lastPalette = ColorUtils.extractMaterialYou(state.albumArt)
         }
 
         if (isExpanded) {
@@ -136,8 +135,6 @@ internal class LiveOverlayController(
     fun updatePositionOnly(positionMs: Long, durationMs: Long, isPlaying: Boolean) {
         if (!isExpanded || cardWrapper == null) return
         cardSeekBar?.setProgress(positionMs, durationMs, isPlaying)
-        cardTimePos?.text = formatTime(positionMs)
-        cardTimeDur?.text = formatTime(durationMs)
     }
 
     fun hideAll() {
@@ -211,7 +208,7 @@ internal class LiveOverlayController(
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(11f).toFloat()
-            setColor(lastPillColor)
+            setColor(lastPalette.pillColor)
             setStroke(dp(0.75f), 0x33FFFFFF)
         }
         pillBg = bg
@@ -319,7 +316,7 @@ internal class LiveOverlayController(
     ): Triple<Int, Int, Int> {
         val screenW = context.resources.displayMetrics.widthPixels
         val clockRect = LiveAccessibilityService.clockBounds
-        var pillX = if (clockRect != null) {
+        val pillX = if (clockRect != null) {
             clockRect.right + dp(6f)
         } else {
             val leftCutoutRight =
@@ -384,7 +381,7 @@ internal class LiveOverlayController(
     }
 
     private fun bindPill(state: LiveMediaState) {
-        pillBg?.setColor(lastPillColor)
+        pillBg?.setColor(lastPalette.pillColor)
         pillTitle?.text = state.title.ifBlank { state.artist }
         if (state.appIcon != null) {
             pillIcon?.setImageDrawable(state.appIcon)
@@ -433,12 +430,13 @@ internal class LiveOverlayController(
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, dp(24f).toFloat())
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(26f).toFloat())
                 }
             }
-            setBackgroundColor(0xFF202024.toInt())
+            setBackgroundColor(lastPalette.scrimTint)
         }
 
+        // Crisp, full-bleed album art background (unblurred, like AOSP)
         val bgImg = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
@@ -448,12 +446,9 @@ internal class LiveOverlayController(
             ViewGroup.LayoutParams.MATCH_PARENT,
         ))
 
-        val scrim = View(context).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0x66000000, 0x99000000.toInt()),
-            )
-        }
+        // AOSP-style tinted gradient scrim (darker on left for text, revealing artwork in center/right)
+        val scrim = View(context)
+        cardScrim = scrim
         card.addView(scrim, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -464,29 +459,70 @@ internal class LiveOverlayController(
             setPadding(dp(16f), dp(14f), dp(16f), dp(12f))
         }
 
-        // Output device badge
-        val outputRow = LinearLayout(context).apply {
+        // Top row: Circular app icon (left) + Pastel Output Switcher Chip (right)
+        val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+
+        val appIconView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageResource(R.drawable.ic_music_note)
+            clipToOutline = true
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+        }
+        cardAppIcon = appIconView
+        topRow.addView(appIconView, LinearLayout.LayoutParams(dp(24f), dp(24f)))
+        topRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+
+        val chipBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(14f).toFloat()
+            setColor(lastPalette.pastelAccent)
+        }
+        cardOutputChipBg = chipBg
+        val outputChip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = chipBg
+            setPadding(dp(9f), dp(4f), dp(10f), dp(4f))
+        }
         val outputIcon = ImageView(context).apply {
             setImageResource(R.drawable.ic_speaker)
-            alpha = 0.85f
+            setColorFilter(lastPalette.onAccent, PorterDuff.Mode.SRC_IN)
         }
-        outputRow.addView(outputIcon, LinearLayout.LayoutParams(dp(14f), dp(14f)).apply {
-            marginEnd = dp(5f)
+        cardOutputIcon = outputIcon
+        outputChip.addView(outputIcon, LinearLayout.LayoutParams(dp(13f), dp(13f)).apply {
+            marginEnd = dp(4f)
         })
         val outputText = TextView(context).apply {
-            setTextColor(0xE6FFFFFF.toInt())
+            setTextColor(lastPalette.onAccent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = dp(120f)
         }
         cardOutputText = outputText
-        outputRow.addView(outputText)
-        content.addView(outputRow)
+        outputChip.addView(outputText)
+        topRow.addView(outputChip)
+        content.addView(topRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
 
-        // Title & artist (only tapping title after expand settle opens the app)
+        content.addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
+
+        // Middle row: Title & Artist (left) + Material You Play/Pause FAB (right)
+        val middleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
         val infoArea = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -507,10 +543,10 @@ internal class LiveOverlayController(
         infoArea.addView(title, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = dp(8f) })
+        ))
 
         val artist = TextView(context).apply {
-            setTextColor(0xCCFFFFFF.toInt())
+            setTextColor(0xD8FFFFFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
@@ -520,81 +556,78 @@ internal class LiveOverlayController(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply { topMargin = dp(1f) })
-        content.addView(infoArea)
 
-        // Wavy seekbar
-        val seekBar = WavySeekBarView(context).apply {
-            onSeekListener = onSeekTo
-        }
-        cardSeekBar = seekBar
-        content.addView(seekBar, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(22f),
-        ).apply { topMargin = dp(8f) })
+        middleRow.addView(infoArea, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(12f)
+        })
 
-        // Timestamps
-        val timeRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val fabBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(16f).toFloat()
+            setColor(lastPalette.pastelAccent)
         }
-        val timePos = TextView(context).apply {
-            setTextColor(0xCCFFFFFF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        cardPlayFabBg = fabBg
+        val playPauseBtn = ImageView(context).apply {
+            background = fabBg
+            setImageResource(R.drawable.ic_play)
+            setColorFilter(lastPalette.onAccent, PorterDuff.Mode.SRC_IN)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = dp(12f)
+            setPadding(pad, pad, pad, pad)
+            setOnClickListener { onPlayPause() }
         }
-        cardTimePos = timePos
-        val timeSpacer = View(context)
-        val timeDur = TextView(context).apply {
-            setTextColor(0xCCFFFFFF.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-        }
-        cardTimeDur = timeDur
-        timeRow.addView(timePos)
-        timeRow.addView(timeSpacer, LinearLayout.LayoutParams(0, 1, 1f))
-        timeRow.addView(timeDur)
-        content.addView(timeRow, LinearLayout.LayoutParams(
+        btnPlayPause = playPauseBtn
+        middleRow.addView(playPauseBtn, LinearLayout.LayoutParams(dp(48f), dp(48f)))
+
+        content.addView(middleRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
 
-        // Transport controls row
-        val controls = LinearLayout(context).apply {
+        // Bottom row: [Prev] [SquigglyProgress] [Next] [Like] [Shuffle]
+        val bottomRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        fun makeControlButton(iconRes: Int, sizeDp: Float, onClick: () -> Unit): ImageView =
+        fun makeActionBtn(iconRes: Int, iconSizeDp: Float, onClick: () -> Unit): ImageView =
             ImageView(context).apply {
                 setImageResource(iconRes)
                 scaleType = ImageView.ScaleType.CENTER_INSIDE
-                val pad = dp((44f - sizeDp) / 2f)
+                val pad = dp((34f - iconSizeDp) / 2f)
                 setPadding(pad, pad, pad, pad)
                 setOnClickListener { onClick() }
             }
 
-        val shuffleBtn = makeControlButton(R.drawable.ic_shuffle, 20f) { onShuffle() }
-        val prevBtn = makeControlButton(R.drawable.ic_prev, 26f) { onPrevious() }
-        val playPauseBtn = makeControlButton(R.drawable.ic_pause, 30f) { onPlayPause() }
-        val nextBtn = makeControlButton(R.drawable.ic_next, 26f) { onNext() }
-        val likeBtn = makeControlButton(R.drawable.ic_thumb_up, 20f) { onLike() }
+        val prevBtn = makeActionBtn(R.drawable.ic_prev, 20f) { onPrevious() }
+        val seekBar = WavySeekBarView(context).apply {
+            onSeekListener = onSeekTo
+        }
+        cardSeekBar = seekBar
+        val nextBtn = makeActionBtn(R.drawable.ic_next, 20f) { onNext() }
+        val likeBtn = makeActionBtn(R.drawable.ic_thumb_up, 18f) { onLike() }
+        val shuffleBtn = makeActionBtn(R.drawable.ic_shuffle, 18f) { onShuffle() }
 
-        btnShuffle = shuffleBtn
-        btnPlayPause = playPauseBtn
         btnLike = likeBtn
+        btnShuffle = shuffleBtn
 
-        val btnLp = { LinearLayout.LayoutParams(0, dp(42f), 1f) }
-        controls.addView(shuffleBtn, btnLp())
-        controls.addView(prevBtn, btnLp())
-        controls.addView(playPauseBtn, btnLp())
-        controls.addView(nextBtn, btnLp())
-        controls.addView(likeBtn, btnLp())
+        bottomRow.addView(prevBtn, LinearLayout.LayoutParams(dp(34f), dp(34f)))
+        bottomRow.addView(seekBar, LinearLayout.LayoutParams(0, dp(24f), 1f).apply {
+            marginStart = dp(4f)
+            marginEnd = dp(4f)
+        })
+        bottomRow.addView(nextBtn, LinearLayout.LayoutParams(dp(34f), dp(34f)))
+        bottomRow.addView(likeBtn, LinearLayout.LayoutParams(dp(34f), dp(34f)))
+        bottomRow.addView(shuffleBtn, LinearLayout.LayoutParams(dp(34f), dp(34f)))
 
-        content.addView(controls, LinearLayout.LayoutParams(
+        content.addView(bottomRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = dp(4f) })
+        ).apply { topMargin = dp(10f) })
 
         card.addView(content, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
         ))
 
         val cardHeight = dp(172f)
@@ -655,20 +688,44 @@ internal class LiveOverlayController(
         }
     }
 
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+
     private fun bindCard(state: LiveMediaState) {
-        if (lastBlurredArt != null) {
-            cardBgImage?.setImageBitmap(lastBlurredArt)
+        if (state.albumArt != null) {
+            cardBgImage?.setImageBitmap(state.albumArt)
         } else {
             cardBgImage?.setImageDrawable(null)
         }
+        val tint = lastPalette.scrimTint
+        cardScrim?.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(
+                withAlpha(tint, 232),
+                withAlpha(tint, 136),
+                withAlpha(tint, 200),
+            ),
+        )
+        if (state.appIcon != null) {
+            cardAppIcon?.setImageDrawable(state.appIcon)
+        } else {
+            cardAppIcon?.setImageResource(R.drawable.ic_music_note)
+        }
+
+        cardOutputChipBg?.setColor(lastPalette.pastelAccent)
+        cardOutputIcon?.setColorFilter(lastPalette.onAccent, PorterDuff.Mode.SRC_IN)
+        cardOutputText?.setTextColor(lastPalette.onAccent)
         cardOutputText?.text = state.outputDevice
+
         cardTitle?.text = state.title
         cardArtist?.text = state.artist
-        cardSeekBar?.setAccentColor(lastAccentColor)
-        cardSeekBar?.setProgress(state.positionMs, state.durationMs, state.isPlaying)
-        cardTimePos?.text = formatTime(state.positionMs)
-        cardTimeDur?.text = formatTime(state.durationMs)
+
+        cardPlayFabBg?.setColor(lastPalette.pastelAccent)
+        cardPlayFabBg?.cornerRadius = dp(if (state.isPlaying) 24f else 16f).toFloat()
         btnPlayPause?.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        btnPlayPause?.setColorFilter(lastPalette.onAccent, PorterDuff.Mode.SRC_IN)
+
+        cardSeekBar?.setProgress(state.positionMs, state.durationMs, state.isPlaying)
         btnLike?.setImageResource(if (state.isLiked) R.drawable.ic_thumb_up_filled else R.drawable.ic_thumb_up)
         btnShuffle?.alpha = if (!state.hasShuffle) 0.45f else if (state.isShuffled) 1f else 0.72f
     }
@@ -678,12 +735,5 @@ internal class LiveOverlayController(
         cardWrapper?.let { runCatching { targetWm.removeViewImmediate(it) } }
         cardWrapper = null
         cardWm = null
-    }
-
-    private fun formatTime(ms: Long): String {
-        val totalSec = (ms / 1000L).coerceAtLeast(0L)
-        val min = totalSec / 60L
-        val sec = totalSec % 60L
-        return "%02d:%02d".format(min, sec)
     }
 }

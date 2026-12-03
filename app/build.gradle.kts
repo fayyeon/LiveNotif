@@ -3,17 +3,27 @@ plugins {
 }
 
 android {
-    namespace = "com.oneui.livenotif"
+    namespace = "com.fayyeon.livenotif"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
-        applicationId = "com.oneui.livenotif"
+        applicationId = "com.fayyeon.livenotif"
         minSdk = 26
         targetSdk = 33
         versionCode = 1
         versionName = "1.0"
+    }
+
+    flavorDimensions += "design"
+    productFlavors {
+        create("oneui") {
+            dimension = "design"
+        }
+        create("aosp") {
+            dimension = "design"
+        }
     }
 
     buildTypes {
