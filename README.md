@@ -1,9 +1,16 @@
-# Live Notification (Live Media Bar) for Older OneUI versions & other non-OneUI UIs.
+<div align="center">
+
+# **Live Notification (Live Media Bar) for Older OneUI versions & other non-OneUI UIs**
 
 Interactable Live Notifications overlay backported from One UI 7 to work on older OneUI versions & other non-OneUI UIs.
+</div>
+
+---
 
 ## Variations
 to be added
+
+---
 
 ## Required Settings
 1. **Notification access**: `Settings → Apps → Special access → Notification access → OneUI Live Notification`
@@ -16,3 +23,8 @@ to be added
 *Some banking apps might not work well with this setting turned on, so you need to turn this off first everytime you need to use your banking apps
 
 This project is not affiliated with Samsung. OneUI is a trademark of Samsung Electronics. Android is a trademark of Google LLC.
+
+---
+
+## License
+Licensed under the [MIT License](LICENSE).
