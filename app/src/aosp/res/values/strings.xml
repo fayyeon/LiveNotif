@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">LiveNotif</string>
-    <string name="service_name">LiveNotif</string>
+    <string name="app_name">AOSP Live Media Bar</string>
+    <string name="service_name">AOSP Live Notification</string>
     <string name="output_phone_speaker">This phone</string>
     <string name="output_wired">Wired headphones</string>
     <string name="accessibility_description">Allows the Live Media Bar pill in the status bar to respond to taps above the system status bar.</string>
