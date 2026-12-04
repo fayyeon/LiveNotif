@@ -18,7 +18,7 @@ internal class WavySeekBarView(context: Context) : View(context) {
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        strokeWidth = 3f * density
+        strokeWidth = 3.6f * density
         color = 0xFFE6D839.toInt()
     }
 
@@ -111,10 +111,10 @@ internal class WavySeekBarView(context: Context) : View(context) {
             canvas.drawLine(thumbX + 3f * density, cy, w - pad, cy, trackPaint)
         }
 
-        // Played wavy line
+        // Played OneUI 7 smooth ribbon wave
         if (thumbX > pad) {
-            val amp = 3.2f * density * amplitudeFraction
-            val wavelength = 22f * density
+            val amp = 3.4f * density * amplitudeFraction
+            val wavelength = 28f * density
             wavePath.reset()
             wavePath.moveTo(pad, cy + amp * sin(phase))
             var x = pad + 2f * density
@@ -128,18 +128,8 @@ internal class WavySeekBarView(context: Context) : View(context) {
             canvas.drawPath(wavePath, activePaint)
         }
 
-        // Vertical rounded-pill thumb
-        val thumbHalfW = 2f * density
-        val thumbHalfH = 7f * density
-        canvas.drawRoundRect(
-            thumbX - thumbHalfW,
-            cy - thumbHalfH,
-            thumbX + thumbHalfW,
-            cy + thumbHalfH,
-            thumbHalfW,
-            thumbHalfW,
-            thumbPaint,
-        )
+        // OneUI circular thumb
+        canvas.drawCircle(thumbX, cy, 5.2f * density, thumbPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

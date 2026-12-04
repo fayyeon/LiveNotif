@@ -12,8 +12,8 @@ android {
         applicationId = "com.fayyeon.livenotif"
         minSdk = 26
         targetSdk = 33
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.2"
     }
 
     flavorDimensions += "design"

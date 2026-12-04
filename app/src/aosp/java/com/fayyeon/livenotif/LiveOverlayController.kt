@@ -31,6 +31,7 @@ internal data class LiveMediaState(
     val title: String,
     val artist: String,
     val outputDevice: String,
+    val outputDeviceType: OutputDeviceType,
     val isPlaying: Boolean,
     val positionMs: Long,
     val durationMs: Long,
@@ -50,6 +51,10 @@ internal class LiveOverlayController(
     private val onLike: () -> Unit,
     private val onShuffle: () -> Unit,
     private val onOpenApp: () -> Unit,
+    private val onOpenOutputSwitcher: () -> Unit,
+    private val onTimerPauseResume: () -> Unit,
+    private val onTimerStopReset: () -> Unit,
+    private val onTimerOpenApp: () -> Unit,
 ) {
     private val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val density = context.resources.displayMetrics.density
@@ -76,11 +81,18 @@ internal class LiveOverlayController(
     private var btnShuffle: ImageView? = null
     private var btnLike: ImageView? = null
 
+    private var mediaContentGroup: LinearLayout? = null
+    private var timerContentGroup: LinearLayout? = null
+    private var timerTimeText: TextView? = null
+    private var timerSubText: TextView? = null
+    private var timerPauseBtn: ImageView? = null
+
     private var isExpanded = false
     private var isCollapsing = false
     private var isBlockedBySystemUi = false
     private var expandedAtMs = 0L
     private var currentState: LiveMediaState? = null
+    private var currentTimer: LiveTimerState? = null
     private var lastArtBitmap: Bitmap? = null
     private var lastPalette = ColorUtils.extractMaterialYou(null)
 
@@ -100,7 +112,9 @@ internal class LiveOverlayController(
             if (blocked) {
                 hideAll()
             } else {
-                currentState?.let { update(it) }
+                if (currentState != null || currentTimer != null) {
+                    update(currentState, currentTimer)
+                }
             }
             return
         }
@@ -109,26 +123,37 @@ internal class LiveOverlayController(
         }
     }
 
-    fun update(state: LiveMediaState?) {
+    fun update(state: LiveMediaState?, timer: LiveTimerState? = currentTimer) {
         currentState = state
+        currentTimer = timer
         val hasAccessibility = LiveAccessibilityService.instance != null
-        if (state == null || isBlockedBySystemUi || (!hasAccessibility && !Settings.canDrawOverlays(context))) {
+        if ((state == null && timer == null) || isBlockedBySystemUi || (!hasAccessibility && !Settings.canDrawOverlays(context))) {
             hideAll()
             return
         }
 
-        if (state.albumArt !== lastArtBitmap) {
+        if (state != null && state.albumArt !== lastArtBitmap) {
             lastArtBitmap = state.albumArt
             lastPalette = ColorUtils.extractMaterialYou(state.albumArt)
         }
 
         if (isExpanded) {
             ensureCardAttached(animate = false)
-            bindCard(state)
+            if (state != null) bindCard(state) else if (timer != null) bindTimerCard(timer)
         } else {
             removeCard()
             ensurePillAttached(animate = pillView == null)
-            bindPill(state)
+            if (state != null) bindPill(state) else if (timer != null) bindTimerPill(timer)
+        }
+    }
+
+    fun updateTimerTick(timer: LiveTimerState) {
+        currentTimer = timer
+        if (currentState != null) return
+        if (isExpanded) {
+            timerTimeText?.text = formatTimerText(timer)
+        } else {
+            pillTitle?.text = formatTimerText(timer)
         }
     }
 
@@ -145,7 +170,9 @@ internal class LiveOverlayController(
     }
 
     private fun expand() {
-        val state = currentState ?: return
+        val state = currentState
+        val timer = currentTimer
+        if (state == null && timer == null) return
         if (isExpanded) return
         isExpanded = true
         isCollapsing = false
@@ -159,7 +186,7 @@ internal class LiveOverlayController(
             ?.withEndAction { removePill() }
             ?.start() ?: removePill()
         ensureCardAttached(animate = true)
-        bindCard(state)
+        if (state != null) bindCard(state) else if (timer != null) bindTimerCard(timer)
     }
 
     private fun collapse() {
@@ -183,9 +210,14 @@ internal class LiveOverlayController(
                     isCollapsing = false
                     removeCard()
                     if (!isBlockedBySystemUi) {
-                        currentState?.let { state ->
+                        val s = currentState
+                        val t = currentTimer
+                        if (s != null) {
                             ensurePillAttached(animate = true)
-                            bindPill(state)
+                            bindPill(s)
+                        } else if (t != null) {
+                            ensurePillAttached(animate = true)
+                            bindTimerPill(t)
                         }
                     }
                 }
@@ -194,9 +226,14 @@ internal class LiveOverlayController(
             isCollapsing = false
             removeCard()
             if (!isBlockedBySystemUi) {
-                currentState?.let { state ->
+                val s = currentState
+                val t = currentTimer
+                if (s != null) {
                     ensurePillAttached(animate = true)
-                    bindPill(state)
+                    bindPill(s)
+                } else if (t != null) {
+                    ensurePillAttached(animate = true)
+                    bindTimerPill(t)
                 }
             }
         }
@@ -458,6 +495,7 @@ internal class LiveOverlayController(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16f), dp(14f), dp(16f), dp(12f))
         }
+        mediaContentGroup = content
 
         // Top row: Circular app icon (left) + Pastel Output Switcher Chip (right)
         val topRow = LinearLayout(context).apply {
@@ -490,6 +528,10 @@ internal class LiveOverlayController(
             gravity = Gravity.CENTER_VERTICAL
             background = chipBg
             setPadding(dp(9f), dp(4f), dp(10f), dp(4f))
+            setOnClickListener {
+                collapse()
+                onOpenOutputSwitcher()
+            }
         }
         val outputIcon = ImageView(context).apply {
             setImageResource(R.drawable.ic_speaker)
@@ -525,6 +567,12 @@ internal class LiveOverlayController(
 
         val infoArea = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            setOnClickListener {
+                if (SystemClock.elapsedRealtime() - expandedAtMs > 180L) {
+                    collapse()
+                    onOpenApp()
+                }
+            }
         }
         val title = TextView(context).apply {
             setTextColor(0xFFFFFFFF.toInt())
@@ -532,12 +580,6 @@ internal class LiveOverlayController(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
-            setOnClickListener {
-                if (SystemClock.elapsedRealtime() - expandedAtMs > 400L) {
-                    collapse()
-                    onOpenApp()
-                }
-            }
         }
         cardTitle = title
         infoArea.addView(title, LinearLayout.LayoutParams(
@@ -630,6 +672,77 @@ internal class LiveOverlayController(
             ViewGroup.LayoutParams.MATCH_PARENT,
         ))
 
+        // Timer / Stopwatch content group (pic 3)
+        val timerGroup = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
+            visibility = View.GONE
+            setOnClickListener {
+                if (SystemClock.elapsedRealtime() - expandedAtMs > 180L) {
+                    collapse()
+                    onTimerOpenApp()
+                }
+            }
+        }
+        timerContentGroup = timerGroup
+
+        val timerCircleBg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(0xFF5B4FE9.toInt())
+        }
+        val timerBadge = ImageView(context).apply {
+            background = timerCircleBg
+            setImageResource(R.drawable.ic_timer)
+            val pad = dp(9f)
+            setPadding(pad, pad, pad, pad)
+        }
+        timerGroup.addView(timerBadge, LinearLayout.LayoutParams(dp(40f), dp(40f)).apply {
+            marginEnd = dp(12f)
+        })
+
+        val timerTextCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val tTime = TextView(context).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            isSingleLine = true
+        }
+        timerTimeText = tTime
+        val tSub = TextView(context).apply {
+            setTextColor(0xB3FFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            isSingleLine = true
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        timerSubText = tSub
+        timerTextCol.addView(tTime)
+        timerTextCol.addView(tSub)
+        timerGroup.addView(timerTextCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val tStop = ImageView(context).apply {
+            setImageResource(R.drawable.ic_stop)
+            val pad = dp(8f)
+            setPadding(pad, pad, pad, pad)
+            setOnClickListener { onTimerStopReset() }
+        }
+        val tPause = ImageView(context).apply {
+            setImageResource(R.drawable.ic_pause)
+            val pad = dp(8f)
+            setPadding(pad, pad, pad, pad)
+            setOnClickListener { onTimerPauseResume() }
+        }
+        timerPauseBtn = tPause
+        timerGroup.addView(tStop, LinearLayout.LayoutParams(dp(38f), dp(38f)))
+        timerGroup.addView(tPause, LinearLayout.LayoutParams(dp(38f), dp(38f)))
+
+        card.addView(timerGroup, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+
         val cardHeight = dp(172f)
         wrapper.addView(card, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -691,7 +804,17 @@ internal class LiveOverlayController(
     private fun withAlpha(color: Int, alpha: Int): Int =
         Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
 
+    private fun outputIconRes(type: OutputDeviceType): Int = when (type) {
+        OutputDeviceType.PHONE -> R.drawable.ic_speaker
+        OutputDeviceType.HEADPHONES -> R.drawable.ic_headphones
+        OutputDeviceType.EARBUDS -> R.drawable.ic_earbuds
+        OutputDeviceType.LAPTOP -> R.drawable.ic_laptop
+        OutputDeviceType.TV -> R.drawable.ic_tv
+    }
+
     private fun bindCard(state: LiveMediaState) {
+        mediaContentGroup?.visibility = View.VISIBLE
+        timerContentGroup?.visibility = View.GONE
         if (state.albumArt != null) {
             cardBgImage?.setImageBitmap(state.albumArt)
         } else {
@@ -713,6 +836,7 @@ internal class LiveOverlayController(
         }
 
         cardOutputChipBg?.setColor(lastPalette.pastelAccent)
+        cardOutputIcon?.setImageResource(outputIconRes(state.outputDeviceType))
         cardOutputIcon?.setColorFilter(lastPalette.onAccent, PorterDuff.Mode.SRC_IN)
         cardOutputText?.setTextColor(lastPalette.onAccent)
         cardOutputText?.text = state.outputDevice
@@ -728,6 +852,39 @@ internal class LiveOverlayController(
         cardSeekBar?.setProgress(state.positionMs, state.durationMs, state.isPlaying)
         btnLike?.setImageResource(if (state.isLiked) R.drawable.ic_thumb_up_filled else R.drawable.ic_thumb_up)
         btnShuffle?.alpha = if (!state.hasShuffle) 0.45f else if (state.isShuffled) 1f else 0.72f
+    }
+
+    private fun bindTimerPill(timer: LiveTimerState) {
+        pillBg?.setColor(0xEB5B4FE9.toInt())
+        pillIcon?.setImageResource(R.drawable.ic_timer)
+        pillTitle?.text = formatTimerText(timer)
+    }
+
+    private fun bindTimerCard(timer: LiveTimerState) {
+        mediaContentGroup?.visibility = View.GONE
+        timerContentGroup?.visibility = View.VISIBLE
+        cardBgImage?.setImageDrawable(null)
+        cardScrim?.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(0xFF25252C.toInt(), 0xFF25252C.toInt()),
+        )
+        timerTimeText?.text = formatTimerText(timer)
+        timerSubText?.text = timer.subtitle.ifBlank { timer.title }
+        timerPauseBtn?.setImageResource(if (timer.isPaused) R.drawable.ic_play else R.drawable.ic_pause)
+    }
+
+    private fun formatTimerText(timer: LiveTimerState): String {
+        val now = System.currentTimeMillis()
+        val diffMs = if (timer.isCountDown) {
+            (timer.baseTimeMs - now).coerceAtLeast(0L)
+        } else {
+            (now - timer.baseTimeMs).coerceAtLeast(0L)
+        }
+        val totalSec = diffMs / 1000L
+        val hrs = totalSec / 3600L
+        val min = (totalSec % 3600L) / 60L
+        val sec = totalSec % 60L
+        return if (hrs > 0) "%d:%02d:%02d".format(hrs, min, sec) else "%02d:%02d".format(min, sec)
     }
 
     private fun removeCard() {
