@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
 }
-
 android {
     namespace = "com.fayyeon.livenotif"
     compileSdk {
@@ -12,8 +11,8 @@ android {
         applicationId = "com.fayyeon.livenotif"
         minSdk = 26
         targetSdk = 33
-        versionCode = 2
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.2.1"
     }
 
     flavorDimensions += "design"
@@ -42,8 +41,4 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-}
-
-dependencies {
-    implementation("androidx.core:core-ktx:1.15.0")
 }
