@@ -743,7 +743,7 @@ internal class LiveOverlayController(
             ViewGroup.LayoutParams.MATCH_PARENT,
         ))
 
-        val cardHeight = dp(172f)
+        val cardHeight = if (currentState == null && currentTimer != null) dp(88f) else dp(172f)
         wrapper.addView(card, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             cardHeight,

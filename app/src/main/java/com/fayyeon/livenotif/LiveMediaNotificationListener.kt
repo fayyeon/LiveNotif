@@ -110,10 +110,16 @@ class LiveMediaNotificationListener : NotificationListenerService() {
             onOpenApp = { openActiveMediaApp() },
             onOpenOutputSwitcher = { openNativeMediaOutputSwitcher() },
             onTimerPauseResume = {
-                runCatching { activeTimer?.pauseResumeIntent?.send() }
+                val timer = activeTimer ?: return@LiveOverlayController
+                val sent = runCatching { timer.pauseResumeIntent?.send(); timer.pauseResumeIntent != null }.getOrDefault(false)
+                if (!sent) launchPackage(timer.packageName)
+                handler.postDelayed({ refreshTimers() }, 350L)
             },
             onTimerStopReset = {
-                runCatching { activeTimer?.stopResetIntent?.send() }
+                val timer = activeTimer ?: return@LiveOverlayController
+                val sent = runCatching { timer.stopResetIntent?.send(); timer.stopResetIntent != null }.getOrDefault(false)
+                if (!sent) launchPackage(timer.packageName)
+                handler.postDelayed({ refreshTimers() }, 500L)
             },
             onTimerOpenApp = {
                 val timer = activeTimer ?: return@LiveOverlayController
@@ -253,10 +259,15 @@ class LiveMediaNotificationListener : NotificationListenerService() {
         val pkg = sbn.packageName.lowercase()
         val showsChrono = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
         val isClockPkg = pkg.contains("clock") || pkg.contains("deskclock") || pkg.contains("timer") || pkg.contains("stopwatch")
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.lowercase() ?: ""
-        val isTimerTitle = title.contains("timer") || title.contains("stopwatch")
-        return (isClockPkg && (showsChrono || notif.`when` > 0L || isTimerTitle)) ||
-            (showsChrono && isTimerTitle)
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.lowercase().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.lowercase().orEmpty()
+        val timerWords = listOf("timer", "stopwatch", "countdown", "count down")
+        val timerLabel = (timerWords.any(title::contains) || timerWords.any(text::contains))
+        val hasTimerActions = notif.actions.orEmpty().any { action ->
+            val label = action.title?.toString()?.lowercase().orEmpty()
+            listOf("pause", "resume", "stop", "reset", "cancel", "lap").any(label::contains)
+        }
+        return showsChrono || ((isClockPkg || timerLabel) && (timerLabel || hasTimerActions))
     }
 
     private fun parseTimerNotification(sbn: StatusBarNotification): LiveTimerState {
@@ -268,12 +279,12 @@ class LiveMediaNotificationListener : NotificationListenerService() {
         val actions = notif.actions.orEmpty()
         val pauseResume = actions.firstOrNull {
             val t = it.title?.toString()?.lowercase() ?: ""
-            t.contains("pause") || t.contains("resume") || t.contains("start")
-        }?.actionIntent ?: actions.firstOrNull()?.actionIntent
+            t.contains("pause") || t.contains("resume") || t.contains("start") || t.contains("continue")
+        }?.actionIntent
         val stopReset = actions.firstOrNull {
             val t = it.title?.toString()?.lowercase() ?: ""
             t.contains("stop") || t.contains("reset") || t.contains("cancel") || t.contains("delete") || t.contains("lap")
-        }?.actionIntent ?: actions.getOrNull(1)?.actionIntent
+        }?.actionIntent
         val isPaused = actions.any {
             val t = it.title?.toString()?.lowercase() ?: ""
             t.contains("resume") || t.contains("start")
