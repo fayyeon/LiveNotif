@@ -1,6 +1,6 @@
 <div align="center">
 
-# **Live Notification / Live Media Bar for Older OneUI versions & other non-OneUI UIs**
+# **LiveNotif**
 
 Interactable Live Notifications overlay backported from One UI 7 to work on older OneUI versions & other non-OneUI UIs. Tested only working with media player so far.
 </div>
