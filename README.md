@@ -13,9 +13,7 @@ to be added
 2. **Appear on top**: `Settings → Apps → Special access → Appear on top / Display over other apps (depends on your UI) → Live Media Bar`
 3. **Accessibility*** *(for tapping the pill inside the status bar)*: `Settings → Accessibility → Installed apps → OneUI Live Notification`
 4. For better visibility, turning off notification icons on status bar is recommended.
-5. On some UIs (HyperOS, OriginOS, ColorOS, etc.), you need to turn off vendor's own additional app battery optimization.
-
-On OriginOS, go to Settings → Battery → Background power control → Live Media Bar → Allow background power usage. These steps should be similar on other UIs. 
+5. On some UIs (HyperOS, OriginOS, ColorOS, etc.), you need to turn off vendor's own additional app battery optimization. On OriginOS, go to Settings → Battery → Background power control → Live Media Bar → Allow background power usage. These steps should be similar on other UIs. 
 
 *Some banking apps might not work well with this setting turned on, so you need to turn this off first everytime you need to use your banking apps
 
